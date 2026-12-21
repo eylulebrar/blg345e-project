@@ -104,3 +104,15 @@ INVARSPEC moving -> door = Closed
 INVARSPEC stalled -> (!at_floor & !moving & door = Closed)
 -- Stalled is terminal.
 LTLSPEC G (stalled -> G stalled)
+
+-- ---------------------------------------------------------------
+-- Phase 2: LTL properties (Section 11) + custom property #1
+-- ---------------------------------------------------------------
+-- EL1 (expected: true)  never moving with the doors open
+LTLSPEC G !(moving & doors_open)
+-- EL2 (expected: false) a stall is never left (stalled is terminal)
+LTLSPEC G (stalled -> F !stalled)
+-- EL3 (expected: true)  a stalled cabin eventually stops moving
+LTLSPEC G (!stalled | F !moving)
+-- custom_prop1 (expected: true) doors never stay open forever
+LTLSPEC G (doors_open -> F !doors_open)
