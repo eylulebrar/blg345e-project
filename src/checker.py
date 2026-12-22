@@ -2,56 +2,90 @@ import json
 import sys
 from collections import deque
 
-REQUIRED_TOP_KEYS = {"atomic_propositions", "initial_states", "states"}
-REQUIRED_STATE_KEYS = {"labels", "transitions"}
+EXIT_OK = 0
+EXIT_FILE = 1
+EXIT_JSON = 2
+EXIT_SCHEMA = 3
+EXIT_MODEL = 4
+EXIT_PROPERTY = 5
+EXIT_GUARD = 6
+EXIT_USAGE = 7
 
-# JSON içinde aynı anahtar iki kez yazılırsa Python sessizce sonuncuyu alır.
-# Bunu yakalamak için tekrar eden anahtarları burada topluyoruz.
-duplicate_keys = []
+PREFIX_FOR_CODE = {
+    EXIT_FILE: "FILE_ERROR",
+    EXIT_JSON: "JSON_ERROR",
+    EXIT_SCHEMA: "SCHEMA_ERROR",
+    EXIT_MODEL: "MODEL_ERROR",
+    EXIT_PROPERTY: "PROPERTY_ERROR",
+    EXIT_GUARD: "GUARD_ERROR",
+    EXIT_USAGE: "USAGE_ERROR",
+}
+
+MODEL_TOP_KEYS = {"atomic_propositions", "initial_states", "states"}
+MODEL_STATE_KEYS = {"labels", "transitions"}
+PROPERTY_TOP_KEYS = {"states", "initial_states", "accepting_states", "transitions"}
+PROPERTY_TRANSITION_KEYS = {"from", "to", "guard"}
+
+ARROW = " → "
+
+USAGE = ("usage: ./my_checker --parse <model.json> | "
+         "./my_checker --check <model.json> <property.json>")
 
 
-def fail(prefix, message):
-    """Hata mesajını stderr'e yazar ve programı 1 koduyla bitirir."""
-    print(f"[{prefix}]: {message}", file=sys.stderr)
-    sys.exit(1)
+def fail(code, message):
+    print(f"[{PREFIX_FOR_CODE[code]}]: {message}", file=sys.stderr)
+    sys.exit(code)
 
 
 def parse_args(argv):
-    """'./my_checker --parse <dosya>' kullanımını kontrol eder, dosya yolunu döndürür."""
-    if len(argv) != 3 or argv[1] != "--parse":
-        print("Usage: ./my_checker --parse <model.json>", file=sys.stderr)
-        sys.exit(2)
-    return argv[2]
-
-
-# ---------------------------------------------------------------- 1. JSON okuma
-
-def remember_duplicates(pairs):
-    """json.load her nesneyi oluştururken bunu çağırır; tekrar eden anahtarları kaydeder."""
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            duplicate_keys.append(key)
-        obj[key] = value
-    return obj
+    args = argv[1:]
+    if not args:
+        fail(EXIT_USAGE, f"No arguments given. {USAGE}")
+    mode = args[0]
+    if mode == "--parse":
+        if len(args) != 2:
+            fail(EXIT_USAGE, f"--parse expects exactly 1 file argument, got {len(args) - 1}. {USAGE}")
+        return ("parse", args[1])
+    if mode == "--check":
+        if len(args) != 3:
+            fail(EXIT_USAGE, f"--check expects exactly 2 file arguments, got {len(args) - 1}. {USAGE}")
+        return ("check", args[1], args[2])
+    fail(EXIT_USAGE, f"Unknown option '{mode}'. {USAGE}")
 
 
 def load_json(path):
-    """Dosyayı açar ve JSON olarak çözer. Hata olursa SYNTAX ERROR verir."""
+    duplicates = []
+
+    def remember_duplicates(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                duplicates.append(key)
+            obj[key] = value
+        return obj
+
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f, object_pairs_hook=remember_duplicates)
+            text = f.read()
     except OSError as e:
-        fail("SYNTAX ERROR", f"Cannot read file '{path}': {e.strerror}")
+        fail(EXIT_FILE, f"Cannot open file '{path}': {e.strerror or e}")
+    except UnicodeDecodeError as e:
+        fail(EXIT_JSON, f"File '{path}' is not valid UTF-8 text: {e.reason}")
+
+    try:
+        data = json.loads(text, object_pairs_hook=remember_duplicates)
     except json.JSONDecodeError as e:
-        fail("SYNTAX ERROR", f"Invalid JSON at line {e.lineno}, column {e.colno}: {e.msg}")
+        fail(EXIT_JSON, f"Invalid JSON in '{path}' at line {e.lineno}, column {e.colno}: {e.msg}")
+    except RecursionError:
+        fail(EXIT_JSON, f"JSON in '{path}' is nested too deeply.")
 
+    if duplicates:
+        fail(EXIT_SCHEMA, f"Duplicate key '{duplicates[0]}' in '{path}'.")
+    return data
 
-# ------------------------------------------------------------ 2. Şema kontrolü
 
 def type_name(value):
-    """Python tipini JSON'daki adıyla döndürür (hata mesajlarında kullanmak için)."""
-    if isinstance(value, bool):      # bool, int'in alt sınıfı olduğu için önce kontrol edilmeli
+    if isinstance(value, bool):
         return "boolean"
     if isinstance(value, dict):
         return "object"
@@ -66,91 +100,34 @@ def type_name(value):
     return type(value).__name__
 
 
+def check_object(value, where):
+    if not isinstance(value, dict):
+        fail(EXIT_SCHEMA, f"{where} must be an object, got {type_name(value)}")
+
+
 def check_keys(obj, expected, where):
-    """obj'nin anahtarları tam olarak expected kümesi mi? Eksik veya fazla varsa hata."""
     keys = set(obj.keys())
     missing = expected - keys
     extra = keys - expected
     if missing:
-        fail("SCHEMA ERROR", f"{where} is missing required key(s): {', '.join(sorted(missing))}")
+        fail(EXIT_SCHEMA, f"{where} is missing required key(s): {', '.join(sorted(missing))}")
     if extra:
-        fail("SCHEMA ERROR", f"{where} contains unexpected key(s): {', '.join(sorted(extra))}")
+        fail(EXIT_SCHEMA, f"{where} contains unexpected key(s): {', '.join(sorted(extra))}")
+
+
+def check_string(value, where):
+    if not isinstance(value, str):
+        fail(EXIT_SCHEMA, f"{where} must be a string, got {type_name(value)}")
 
 
 def check_string_list(value, where):
-    """value bir liste mi ve her elemanı string mi?"""
     if not isinstance(value, list):
-        fail("SCHEMA ERROR", f"{where} must be an array, got {type_name(value)}")
+        fail(EXIT_SCHEMA, f"{where} must be an array, got {type_name(value)}")
     for i, item in enumerate(value):
-        if not isinstance(item, str):
-            fail("SCHEMA ERROR", f"{where}[{i}] must be a string, got {type_name(item)}")
+        check_string(item, f"{where}[{i}]")
 
-
-def validate_schema(data):
-    """JSON'un ödevdeki standart şemaya birebir uyduğunu kontrol eder."""
-    if not isinstance(data, dict):
-        fail("SCHEMA ERROR", f"Top-level value must be an object, got {type_name(data)}")
-    check_keys(data, REQUIRED_TOP_KEYS, "Top-level object")
-
-    check_string_list(data["atomic_propositions"], "'atomic_propositions'")
-    check_string_list(data["initial_states"], "'initial_states'")
-
-    states = data["states"]
-    if not isinstance(states, dict):
-        fail("SCHEMA ERROR", f"'states' must be an object, got {type_name(states)}")
-
-    for state_id, state in states.items():
-        where = f"State '{state_id}'"
-        if not isinstance(state, dict):
-            fail("SCHEMA ERROR", f"{where} must be an object, got {type_name(state)}")
-        check_keys(state, REQUIRED_STATE_KEYS, where)
-        check_string_list(state["labels"], f"{where} 'labels'")
-        check_string_list(state["transitions"], f"{where} 'transitions'")
-
-
-
-# ---------------------------------------------------------- 3. Graf yapısı
-
-class Node:
-    """Kripke yapısındaki bir durum."""
-
-    def __init__(self, state_id, labels):
-        self.id = state_id            # benzersiz kimlik
-        self.labels = set(labels)     # bu durumda doğru olan önermeler
-        self.successors = []          # gidilebilen Node nesneleri (sıralı)
-
-
-class KripkeGraph:
-    """Adjacency list: her durum kimliği -> Node."""
-
-    def __init__(self):
-        self.nodes = {}
-        self.initial = []
-
-    def transition_count(self):
-        return sum(len(node.successors) for node in self.nodes.values())
-
-
-def build_nodes(data):
-    """Her state için bir Node oluşturur. Kenarlar sonra bağlanır."""
-    graph = KripkeGraph()
-    for state_id, state in data["states"].items():
-        graph.nodes[state_id] = Node(state_id, state["labels"])
-    return graph
-
-
-def link_transitions(graph, data):
-    """Kenarları kimlikler yerine doğrudan Node referanslarıyla bağlar."""
-    for state_id, state in data["states"].items():
-        node = graph.nodes[state_id]
-        node.successors = [graph.nodes[target] for target in state["transitions"]]
-    graph.initial = [graph.nodes[s] for s in data["initial_states"]]
-
-
-# ------------------------------------------------- 4. Anlamsal kontroller
 
 def find_duplicate(items):
-    """Listede tekrar eden ilk elemanı döndürür, yoksa None."""
     seen = set()
     for item in items:
         if item in seen:
@@ -159,72 +136,108 @@ def find_duplicate(items):
     return None
 
 
-def validate_semantics(data):
-    """Ödevdeki 6 anlamsal kuralı kontrol eder."""
+class Node:
+    def __init__(self, state_id, labels):
+        self.id = state_id
+        self.labels = frozenset(labels)
+        self.successors = []
+
+
+class KripkeGraph:
+    def __init__(self):
+        self.nodes = {}
+        self.initial = []
+        self.atomic_propositions = frozenset()
+
+    def transition_count(self):
+        return sum(len(node.successors) for node in self.nodes.values())
+
+
+def validate_model_schema(data):
+    check_object(data, "Model top-level value")
+    check_keys(data, MODEL_TOP_KEYS, "Model top-level object")
+    check_string_list(data["atomic_propositions"], "'atomic_propositions'")
+    check_string_list(data["initial_states"], "'initial_states'")
+    check_object(data["states"], "'states'")
+    for state_id, state in data["states"].items():
+        where = f"State '{state_id}'"
+        check_object(state, where)
+        check_keys(state, MODEL_STATE_KEYS, where)
+        check_string_list(state["labels"], f"{where} 'labels'")
+        check_string_list(state["transitions"], f"{where} 'transitions'")
+
+
+def validate_model_semantics(data):
     states = data["states"]
     props = data["atomic_propositions"]
     initial = data["initial_states"]
 
-    # Kural 6: boş state uzayı
     if not states:
-        fail("SEMANTIC ERROR", "Model declares no states ('states' is empty).")
+        fail(EXIT_MODEL, "Model declares no states ('states' is empty).")
 
-    # Kural 5: tekrar eden önerme ve başlangıç durumu
     dup = find_duplicate(props)
     if dup is not None:
-        fail("SEMANTIC ERROR", f"Atomic proposition '{dup}' is declared more than once.")
+        fail(EXIT_MODEL, f"Atomic proposition '{dup}' is declared more than once.")
     dup = find_duplicate(initial)
     if dup is not None:
-        fail("SEMANTIC ERROR", f"Initial state '{dup}' is listed more than once.")
+        fail(EXIT_MODEL, f"Initial state '{dup}' is listed more than once.")
 
-    # Kural 4: geçersiz başlangıç durumları
     if not initial:
-        fail("SEMANTIC ERROR", "'initial_states' must contain at least one state.")
+        fail(EXIT_MODEL, "'initial_states' must contain at least one state.")
     for s in initial:
         if s not in states:
-            fail("SEMANTIC ERROR", f"Initial state '{s}' is not declared in 'states'.")
+            fail(EXIT_MODEL, f"Initial state '{s}' is not declared in 'states'.")
 
     declared_props = set(props)
     for state_id, state in states.items():
         labels = state["labels"]
         transitions = state["transitions"]
 
-        # Kural 5: state içinde tekrar
         dup = find_duplicate(labels)
         if dup is not None:
-            fail("SEMANTIC ERROR", f"State '{state_id}' has duplicate label '{dup}'.")
+            fail(EXIT_MODEL, f"State '{state_id}' has duplicate label '{dup}'.")
         dup = find_duplicate(transitions)
         if dup is not None:
-            fail("SEMANTIC ERROR", f"State '{state_id}' has duplicate transition to '{dup}'.")
+            fail(EXIT_MODEL, f"State '{state_id}' has duplicate transition to '{dup}'.")
 
-        # Kural 2: tanımsız etiket
         for label in labels:
             if label not in declared_props:
-                fail("SEMANTIC ERROR",
-                     f"State '{state_id}' uses undeclared atomic proposition '{label}'.")
+                fail(EXIT_MODEL, f"State '{state_id}' uses undeclared atomic proposition '{label}'.")
 
-        # Kural 3: çıkışı olmayan durum (transition totality)
         if not transitions:
-            fail("SEMANTIC ERROR",
+            fail(EXIT_MODEL,
                  f"State '{state_id}' has no outgoing transitions (use a self-loop for deadlocks).")
 
-        # Kural 1: var olmayan duruma giden geçiş
         for target in transitions:
             if target not in states:
-                fail("SEMANTIC ERROR",
-                     f"State '{state_id}' references undeclared state '{target}'.")
+                fail(EXIT_MODEL, f"State '{state_id}' references undeclared state '{target}'.")
 
 
-# ---------------------------------------------------- 5. Erişilebilirlik (BFS)
+def build_graph(data):
+    graph = KripkeGraph()
+    graph.atomic_propositions = frozenset(data["atomic_propositions"])
+    for state_id, state in data["states"].items():
+        graph.nodes[state_id] = Node(state_id, state["labels"])
+    for state_id, state in data["states"].items():
+        graph.nodes[state_id].successors = [graph.nodes[t] for t in state["transitions"]]
+    graph.initial = [graph.nodes[s] for s in data["initial_states"]]
+    return graph
+
+
+def load_model(path):
+    data = load_json(path)
+    validate_model_schema(data)
+    validate_model_semantics(data)
+    return build_graph(data)
+
 
 def reachable_states(graph):
-    """Başlangıç durumlarından BFS ile erişilebilen durumların kümesini döndürür."""
     visited = set()
     queue = deque()
     for node in graph.initial:
-        visited.add(node.id)
-        queue.append(node)
-
+        if node.id not in visited:
+            visited.add(node.id)
+            queue.append(node)
     while queue:
         node = queue.popleft()
         for succ in node.successors:
@@ -233,31 +246,385 @@ def reachable_states(graph):
                 queue.append(succ)
     return visited
 
-# ---------------------------------------------------------------------- main
 
-def main():
-    path = parse_args(sys.argv)
+class GuardSyntaxError(Exception):
+    pass
 
-    # Aşama 1: okuma, şema, graf düğümleri
+
+TOK_IDENT, TOK_AND, TOK_OR, TOK_NOT, TOK_LPAREN, TOK_RPAREN, TOK_END = (
+    "identifier", "'&&'", "'||'", "'!'", "'('", "')'", "end of guard")
+
+
+def _is_ident_start(ch):
+    return ch == "_" or ("A" <= ch <= "Z") or ("a" <= ch <= "z")
+
+
+def _is_ident_char(ch):
+    return _is_ident_start(ch) or ("0" <= ch <= "9")
+
+
+def tokenize_guard(text):
+    tokens = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in " \t\r\n":
+            i += 1
+        elif ch == "(":
+            tokens.append((TOK_LPAREN, ch, i))
+            i += 1
+        elif ch == ")":
+            tokens.append((TOK_RPAREN, ch, i))
+            i += 1
+        elif ch == "!":
+            tokens.append((TOK_NOT, ch, i))
+            i += 1
+        elif text.startswith("&&", i):
+            tokens.append((TOK_AND, "&&", i))
+            i += 2
+        elif text.startswith("||", i):
+            tokens.append((TOK_OR, "||", i))
+            i += 2
+        elif _is_ident_start(ch):
+            start = i
+            while i < n and _is_ident_char(text[i]):
+                i += 1
+            tokens.append((TOK_IDENT, text[start:i], start))
+        else:
+            raise GuardSyntaxError(f"invalid character '{ch}' at position {i}")
+    tokens.append((TOK_END, None, n))
+    return tokens
+
+
+class GuardParser:
+    def __init__(self, text, keyword_false):
+        self.tokens = tokenize_guard(text)
+        self.pos = 0
+        self.keyword_false = keyword_false
+
+    def peek(self):
+        return self.tokens[self.pos][0]
+
+    def advance(self):
+        tok = self.tokens[self.pos]
+        self.pos += 1
+        return tok
+
+    def error(self, expected):
+        kind, value, where = self.tokens[self.pos]
+        found = kind if value is None else f"'{value}'"
+        raise GuardSyntaxError(f"expected {expected} but found {found} at position {where}")
+
+    def parse(self):
+        if self.peek() == TOK_END:
+            raise GuardSyntaxError("guard is empty")
+        node = self.parse_or()
+        if self.peek() != TOK_END:
+            self.error("an operator or end of guard")
+        return node
+
+    def parse_or(self):
+        node = self.parse_and()
+        while self.peek() == TOK_OR:
+            self.advance()
+            node = ("or", node, self.parse_and())
+        return node
+
+    def parse_and(self):
+        node = self.parse_unary()
+        while self.peek() == TOK_AND:
+            self.advance()
+            node = ("and", node, self.parse_unary())
+        return node
+
+    def parse_unary(self):
+        if self.peek() == TOK_NOT:
+            self.advance()
+            return ("not", self.parse_unary())
+        return self.parse_primary()
+
+    def parse_primary(self):
+        kind = self.peek()
+        if kind == TOK_LPAREN:
+            self.advance()
+            node = self.parse_or()
+            if self.peek() != TOK_RPAREN:
+                self.error("')'")
+            self.advance()
+            return node
+        if kind == TOK_IDENT:
+            name = self.advance()[1]
+            if name == "true":
+                return ("const", True)
+            if name == "false" and self.keyword_false:
+                return ("const", False)
+            return ("var", name)
+        self.error("an identifier, '!' or '('")
+
+
+def parse_guard(text, atomic_propositions):
+    try:
+        return GuardParser(text, "false" not in atomic_propositions).parse()
+    except RecursionError:
+        raise GuardSyntaxError("guard is nested too deeply")
+
+
+def eval_guard(node, labels):
+    op = node[0]
+    if op == "var":
+        return node[1] in labels
+    if op == "const":
+        return node[1]
+    if op == "not":
+        return not eval_guard(node[1], labels)
+    if op == "and":
+        return eval_guard(node[1], labels) and eval_guard(node[2], labels)
+    return eval_guard(node[1], labels) or eval_guard(node[2], labels)
+
+
+class BuchiAutomaton:
+    def __init__(self):
+        self.states = []
+        self.initial = []
+        self.accepting = frozenset()
+        self.outgoing = {}
+
+
+def validate_property_schema(data):
+    check_object(data, "Property top-level value")
+    check_keys(data, PROPERTY_TOP_KEYS, "Property top-level object")
+    check_string_list(data["states"], "Property 'states'")
+    check_string_list(data["initial_states"], "Property 'initial_states'")
+    check_string_list(data["accepting_states"], "Property 'accepting_states'")
+    transitions = data["transitions"]
+    if not isinstance(transitions, list):
+        fail(EXIT_SCHEMA, f"Property 'transitions' must be an array, got {type_name(transitions)}")
+    for i, tr in enumerate(transitions):
+        where = f"Property transition #{i}"
+        check_object(tr, where)
+        check_keys(tr, PROPERTY_TRANSITION_KEYS, where)
+        for key in ("from", "to", "guard"):
+            check_string(tr[key], f"{where} '{key}'")
+
+
+def validate_property_semantics(data):
+    states = data["states"]
+    declared = set(states)
+
+    def check_state_list(key):
+        items = data[key]
+        if not items:
+            fail(EXIT_PROPERTY, f"Property '{key}' must contain at least one state.")
+        dup = find_duplicate(items)
+        if dup is not None:
+            fail(EXIT_PROPERTY, f"Property '{key}' lists state '{dup}' more than once.")
+        for q in items:
+            if q not in declared:
+                fail(EXIT_PROPERTY, f"Property '{key}' references undeclared state '{q}'.")
+
+    if not states:
+        fail(EXIT_PROPERTY, "Property declares no states ('states' is empty).")
+    dup = find_duplicate(states)
+    if dup is not None:
+        fail(EXIT_PROPERTY, f"Property state '{dup}' is declared more than once.")
+    check_state_list("initial_states")
+    check_state_list("accepting_states")
+
+    for i, tr in enumerate(data["transitions"]):
+        for key in ("from", "to"):
+            if tr[key] not in declared:
+                fail(EXIT_PROPERTY,
+                     f"Property transition #{i} '{key}' references undeclared state '{tr[key]}'.")
+
+
+def build_automaton(data, atomic_propositions):
+    automaton = BuchiAutomaton()
+    automaton.states = list(data["states"])
+    automaton.initial = list(data["initial_states"])
+    automaton.accepting = frozenset(data["accepting_states"])
+    automaton.outgoing = {q: [] for q in automaton.states}
+    for i, tr in enumerate(data["transitions"]):
+        try:
+            ast = parse_guard(tr["guard"], atomic_propositions)
+        except GuardSyntaxError as e:
+            fail(EXIT_GUARD, f"Property transition #{i} ({tr['from']} -> {tr['to']}) "
+                             f"has malformed guard \"{tr['guard']}\": {e}")
+        automaton.outgoing[tr["from"]].append((i, ast, tr["to"]))
+    return automaton
+
+
+def load_property(path, graph):
     data = load_json(path)
-    validate_schema(data)
-    graph = build_nodes(data)
+    validate_property_schema(data)
+    validate_property_semantics(data)
+    return build_automaton(data, graph.atomic_propositions)
 
-    # Aşama 2: anlamsal doğrulama, sonra kenarları bağlama
-    if duplicate_keys:
-        fail("SEMANTIC ERROR", f"Duplicate key '{duplicate_keys[0]}' declared more than once.")
-    validate_semantics(data)
-    link_transitions(graph, data)
 
-    # Aşama 3: erişilebilirlik
+class Product:
+    def __init__(self, graph, automaton):
+        self.graph = graph
+        self.automaton = automaton
+        self.initial = [(s.id, q) for s in graph.initial for q in automaton.initial]
+        self._succ_cache = {}
+        self._guard_cache = {}
+
+    def is_accepting(self, state):
+        return state[1] in self.automaton.accepting
+
+    def _guard_holds(self, index, ast, node):
+        key = (index, node.id)
+        value = self._guard_cache.get(key)
+        if value is None:
+            value = eval_guard(ast, node.labels)
+            self._guard_cache[key] = value
+        return value
+
+    def successors(self, state):
+        cached = self._succ_cache.get(state)
+        if cached is not None:
+            return cached
+        s, q = state
+        result = []
+        seen = set()
+        out = self.automaton.outgoing[q]
+        for s_next in self.graph.nodes[s].successors:
+            for index, ast, q_next in out:
+                if self._guard_holds(index, ast, s_next):
+                    target = (s_next.id, q_next)
+                    if target not in seen:
+                        seen.add(target)
+                        result.append(target)
+        self._succ_cache[state] = result
+        return result
+
+
+def find_accepting_cycle(product):
+    outer_visited = set()
+    inner_visited = set()
+
+    def inner_dfs(seed):
+        inner_visited.add(seed)
+        stack = [iter(product.successors(seed))]
+        while stack:
+            for u in stack[-1]:
+                if u == seed:
+                    return True
+                if u not in inner_visited:
+                    inner_visited.add(u)
+                    stack.append(iter(product.successors(u)))
+                    break
+            else:
+                stack.pop()
+        return False
+
+    for root in product.initial:
+        if root in outer_visited:
+            continue
+        outer_visited.add(root)
+        stack = [(root, iter(product.successors(root)))]
+        while stack:
+            v, it = stack[-1]
+            for u in it:
+                if u not in outer_visited:
+                    outer_visited.add(u)
+                    stack.append((u, iter(product.successors(u))))
+                    break
+            else:
+                stack.pop()
+                if product.is_accepting(v) and inner_dfs(v):
+                    return v
+    return None
+
+
+def _rebuild_path(parent, end):
+    path = [end]
+    while parent[path[-1]] is not None:
+        path.append(parent[path[-1]])
+    path.reverse()
+    return path
+
+
+def shortest_prefix(product, target):
+    parent = {}
+    queue = deque()
+    for v in product.initial:
+        if v not in parent:
+            parent[v] = None
+            queue.append(v)
+    while queue:
+        v = queue.popleft()
+        if v == target:
+            return _rebuild_path(parent, v)
+        for u in product.successors(v):
+            if u not in parent:
+                parent[u] = v
+                queue.append(u)
+    return None
+
+
+def shortest_cycle(product, target):
+    parent = {}
+    queue = deque()
+    for u in product.successors(target):
+        if u == target:
+            return [target, target]
+        if u not in parent:
+            parent[u] = None
+            queue.append(u)
+    while queue:
+        v = queue.popleft()
+        for u in product.successors(v):
+            if u == target:
+                return [target] + _rebuild_path(parent, v) + [target]
+            if u not in parent:
+                parent[u] = v
+                queue.append(u)
+    return None
+
+
+def run_parse(path):
+    graph = load_model(path)
     reachable = reachable_states(graph)
     total = len(graph.nodes)
-
     print(f"[PARSER]: Loaded {path} successfully.")
     print(f"[METRICS]: Total declared states: {total}")
     print(f"[METRICS]: Total transitions found: {graph.transition_count()}")
     print(f"[REACHABILITY]: Reachable states from initial node(s): {len(reachable)}")
     print(f"[DIAGNOSTICS]: Unreachable states detected: {total - len(reachable)}")
-    
+
+
+def run_check(model_path, property_path):
+    graph = load_model(model_path)
+    automaton = load_property(property_path, graph)
+
+    print(f"[MODEL]: Loaded {model_path} successfully.")
+    print(f"[PROPERTY]: Loaded {property_path} successfully.")
+
+    product = Product(graph, automaton)
+    accepting = find_accepting_cycle(product)
+    if accepting is None:
+        print("[RESULT]: SATISFIED")
+        return
+
+    prefix = shortest_prefix(product, accepting)
+    cycle = shortest_cycle(product, accepting)
+    print("[RESULT]: VIOLATED")
+    print("[COUNTEREXAMPLE]:")
+    print("Prefix: " + ARROW.join(s for s, _ in prefix))
+    print("Cycle: " + ARROW.join(s for s, _ in cycle))
+
+
+def main():
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    args = parse_args(sys.argv)
+    if args[0] == "parse":
+        run_parse(args[1])
+    else:
+        run_check(args[1], args[2])
+    sys.exit(EXIT_OK)
+
+
 if __name__ == "__main__":
     main()
