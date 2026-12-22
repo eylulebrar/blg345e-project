@@ -51,8 +51,17 @@ TRANS
   -- Deadlock: all hold their left fork -> self-loop (totality convention)
   ( deadlock & next(p0) = p0 & next(p1) = p1 & next(p2) = p2 )
 
--- Sanity checks (expected: all true)
-LTLSPEC G !(P0_eating & P1_eating)
-LTLSPEC G !(P1_eating & P2_eating)
-LTLSPEC G !(P2_eating & P0_eating)
+-- Sanity check (expected: true) deadlock is a terminal self-loop
 LTLSPEC G (deadlock -> X deadlock)
+
+-- ---------------------------------------------------------------
+-- Phase 2: LTL properties (Section 11)
+-- ---------------------------------------------------------------
+-- DP1 (expected: true)  P0 and P1 never eat at the same time
+LTLSPEC G !(P0_eating & P1_eating)
+-- DP2 (expected: true)  P1 and P2 never eat at the same time
+LTLSPEC G !(P1_eating & P2_eating)
+-- DP3 (expected: true)  P2 and P0 never eat at the same time
+LTLSPEC G !(P2_eating & P0_eating)
+-- DP4 (expected: false) no deadlock ever occurs
+LTLSPEC G !deadlock
