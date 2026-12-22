@@ -10,8 +10,6 @@ ASSIGN
     init(gate)  := Open;
     init(ctrl)  := Idle;
 
-    -- Train: stays or advances one step; may enter the crossing
-    -- before the gate is closed (fast-train scenario).
     next(train) :=
         case
             train = Far         : { Far, Approaching };
@@ -46,3 +44,15 @@ DEFINE
 
 -- Safety property (expected to be FALSE: fast-train scenario is reachable)
 INVARSPEC !unsafe_state
+
+-- ---------------------------------------------------------------
+-- Phase 2: LTL properties (Section 11) + custom property #2
+-- ---------------------------------------------------------------
+-- RW1 (expected: false) the fast train enters before the gate is closed
+LTLSPEC G !unsafe_state
+-- RW2 (expected: false) train and gate may both stay in the unsafe state
+LTLSPEC G (unsafe_state -> F !unsafe_state)
+-- RW3 (expected: true)  a closed gate already means "not unsafe"
+LTLSPEC G (gate_is_down -> F !unsafe_state)
+-- custom_prop2 (expected: false) the gate may never finish closing
+LTLSPEC G (train_in_crossing -> F gate_is_down)
