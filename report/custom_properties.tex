@@ -1,0 +1,104 @@
+% Phase 2 report, Section 10.3. Include with \input{custom_properties}
+\section{Custom Properties}
+\label{sec:custom}
+
+Both custom properties are response properties of the form
+$G(a \rightarrow F\,b)$. Such a property is violated when $a$ holds at some
+point and $b$ is false from that point on. The automaton therefore accepts the
+\emph{negation}, $F(a \wedge G\,\neg b)$. It waits in $q_0$, guesses the moment
+where $a$ holds and $b$ never comes, moves to $q_1$, and can stay in the
+accepting state $q_1$ only while $b$ is false. The self-loop on $q_0$ has the
+guard \code{true} because the violation may start at a later occurrence of $a$.
+
+% ---------------------------------------------------------------------
+\subsection{Custom Property \#1 -- the doors never stay open forever}
+
+\begin{description}[leftmargin=3.6cm,labelwidth=3.4cm,labelsep=0.2cm,style=standard,font=\bfseries]
+\item[Description] Whenever the elevator doors are open, they are eventually
+  not open.
+\item[LTL formula] $G(\mathit{doors\_open} \rightarrow F\,\neg \mathit{doors\_open})$
+\item[System] Three-Floor Elevator Controller (\code{elevator.json})
+\item[Automaton] \code{properties/custom_prop1.json}, Figure~\ref{fig:custom1}
+\item[Expected verdict] SATISFIED
+\end{description}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth,node distance=5.2cm,
+  st/.style={circle,draw,thick,minimum size=1.1cm}]
+  \node[st] (q0) {$q_0$};
+  \node[st,double,double distance=1.5pt,right=of q0] (q1) {$q_1$};
+  \draw[->,thick] ([xshift=-0.9cm]q0.west) -- (q0);
+  \draw[->,thick] (q0) edge[loop above] node[above]{\texttt{true}} (q0);
+  \draw[->,thick] (q0) -- node[above]{\texttt{doors\_open}} (q1);
+  \draw[->,thick] (q1) edge[loop above] node[above]{\texttt{doors\_open}} (q1);
+\end{tikzpicture}
+\caption{Negated B\"uchi automaton of custom property \#1. $q_1$ (double
+circle) is accepting.}
+\label{fig:custom1}
+\end{figure}
+
+\textbf{Why it holds.} \code{doors_open} is true only when the door is in the
+state \code{Open}. From there the only possible next door state is
+\code{Closing}, so the doors are open for exactly one step at a time. There is
+no cycle in which \code{doors_open} is always true, and $q_1$ can never be
+visited infinitely often.
+
+\textbf{Why it is interesting.} EL1 is a safety property: it says that the
+doors are not open at the wrong time. This one is a liveness property: it says
+that an open door does not block the cabin for good. A model whose doors are
+stuck open would satisfy EL1 and still be useless.
+
+% ---------------------------------------------------------------------
+\subsection{Custom Property \#2 -- the gate reacts to a train in the crossing}
+
+\begin{description}[leftmargin=3.6cm,labelwidth=3.4cm,labelsep=0.2cm,style=standard,font=\bfseries]
+\item[Description] Whenever a train is in the crossing, the gate is down at
+  that moment or at some later moment.
+\item[LTL formula] $G(\mathit{train\_in\_crossing} \rightarrow F\,\mathit{gate\_is\_down})$
+\item[System] Railway Crossing Controller (\code{railway.json})
+\item[Automaton] \code{properties/custom_prop2.json}, Figure~\ref{fig:custom2}
+\item[Expected verdict] VIOLATED
+\end{description}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth,node distance=7.6cm,
+  st/.style={circle,draw,thick,minimum size=1.1cm}]
+  \node[st] (q0) {$q_0$};
+  \node[st,double,double distance=1.5pt,right=of q0] (q1) {$q_1$};
+  \draw[->,thick] ([xshift=-0.9cm]q0.west) -- (q0);
+  \draw[->,thick] (q0) edge[loop above] node[above]{\texttt{true}} (q0);
+  \draw[->,thick] (q0) -- node[above]{\texttt{train\_in\_crossing \&\& !gate\_is\_down}} (q1);
+  \draw[->,thick] (q1) edge[loop above] node[above]{\texttt{!gate\_is\_down}} (q1);
+\end{tikzpicture}
+\caption{Negated B\"uchi automaton of custom property \#2. $q_1$ (double
+circle) is accepting.}
+\label{fig:custom2}
+\end{figure}
+
+\textbf{Why it is violated.} The gate may stay in \code{Lowering} for any
+number of steps, and we use no fairness assumption, so an execution in which it
+never reaches \code{Closed} is allowed. States are written as
+(train, gate, controller). A shortest violating lasso is:
+
+\begin{itemize}
+\item Prefix: (Far, Open, Idle) $\to$ (Approaching, Open, Idle) $\to$
+  (InCrossing, Open, ClosingRequested) $\to$ (InCrossing, Lowering, ClosingRequested)
+\item Cycle: (InCrossing, Lowering, ClosingRequested) $\to$
+  (InCrossing, Lowering, ClosingRequested)
+\end{itemize}
+
+\textbf{Why it is interesting.} It looks similar to RW2, and the lasso above
+violates both, but the two properties are different. RW2 is satisfied as soon
+as the train leaves, while this property needs the gate itself to close. For
+example, after the same first three states the execution can continue with
+
+\begin{itemize}
+\item (Passed, Lowering, ClosingRequested) $\to$ (Passed, Lowering,
+  OpeningRequested), and then stay in this last state forever.
+\end{itemize}
+
+This execution satisfies RW2, because the unsafe state is left, but it violates
+custom property \#2. The property therefore finds a gate that is stuck while
+closing even when the train has already gone.
