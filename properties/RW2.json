@@ -1,0 +1,29 @@
+{
+  "states": [
+    "q0",
+    "q1"
+  ],
+  "initial_states": [
+    "q0"
+  ],
+  "accepting_states": [
+    "q1"
+  ],
+  "transitions": [
+    {
+      "from": "q0",
+      "to": "q0",
+      "guard": "true"
+    },
+    {
+      "from": "q0",
+      "to": "q1",
+      "guard": "unsafe_state"
+    },
+    {
+      "from": "q1",
+      "to": "q1",
+      "guard": "unsafe_state"
+    }
+  ]
+}
