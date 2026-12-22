@@ -21,6 +21,19 @@ PREFIX_FOR_CODE = {
     EXIT_USAGE: "USAGE_ERROR",
 }
 
+PARSE_SYNTAX = "SYNTAX ERROR"
+PARSE_SCHEMA = "SCHEMA ERROR"
+PARSE_SEMANTIC = "SEMANTIC ERROR"
+
+PARSE_PREFIX_FOR_CODE = {
+    EXIT_FILE: PARSE_SYNTAX,
+    EXIT_JSON: PARSE_SYNTAX,
+    EXIT_SCHEMA: PARSE_SCHEMA,
+    EXIT_MODEL: PARSE_SEMANTIC,
+}
+
+_mode = "check"
+
 MODEL_TOP_KEYS = {"atomic_propositions", "initial_states", "states"}
 MODEL_STATE_KEYS = {"labels", "transitions"}
 PROPERTY_TOP_KEYS = {"states", "initial_states", "accepting_states", "transitions"}
@@ -32,8 +45,12 @@ USAGE = ("usage: ./my_checker --parse <model.json> | "
          "./my_checker --check <model.json> <property.json>")
 
 
-def fail(code, message):
-    print(f"[{PREFIX_FOR_CODE[code]}]: {message}", file=sys.stderr)
+def fail(code, message, parse_prefix=None):
+    if _mode == "parse" and code in PARSE_PREFIX_FOR_CODE:
+        prefix = parse_prefix or PARSE_PREFIX_FOR_CODE[code]
+    else:
+        prefix = PREFIX_FOR_CODE[code]
+    print(f"[{prefix}]: {message}", file=sys.stderr)
     sys.exit(code)
 
 
@@ -80,7 +97,8 @@ def load_json(path):
         fail(EXIT_JSON, f"JSON in '{path}' is nested too deeply.")
 
     if duplicates:
-        fail(EXIT_SCHEMA, f"Duplicate key '{duplicates[0]}' in '{path}'.")
+        fail(EXIT_SCHEMA, f"Duplicate key '{duplicates[0]}' in '{path}'.",
+             parse_prefix=PARSE_SEMANTIC)
     return data
 
 
@@ -484,16 +502,20 @@ class Product:
         if cached is not None:
             return cached
         s, q = state
+        s_node = self.graph.nodes[s]
+        
+        q_targets = []
+        for index, ast, q_next in self.automaton.outgoing[q]:
+            if q_next not in q_targets and self._guard_holds(index, ast, s_node):
+                q_targets.append(q_next)
         result = []
         seen = set()
-        out = self.automaton.outgoing[q]
-        for s_next in self.graph.nodes[s].successors:
-            for index, ast, q_next in out:
-                if self._guard_holds(index, ast, s_next):
-                    target = (s_next.id, q_next)
-                    if target not in seen:
-                        seen.add(target)
-                        result.append(target)
+        for s_next in s_node.successors:
+            for q_next in q_targets:
+                target = (s_next.id, q_next)
+                if target not in seen:
+                    seen.add(target)
+                    result.append(target)
         self._succ_cache[state] = result
         return result
 
@@ -619,6 +641,8 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = parse_args(sys.argv)
+    global _mode
+    _mode = args[0]
     if args[0] == "parse":
         run_parse(args[1])
     else:
