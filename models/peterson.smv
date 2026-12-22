@@ -42,3 +42,16 @@ ASSIGN
   esac;
 
 LTLSPEC G !(P0_in_CS & P1_in_CS)       -- iki süreç aynı anda kritik bölgede olamaz
+
+-- ---------------------------------------------------------------
+-- Phase 2: LTL properties (Section 11)
+-- ---------------------------------------------------------------
+-- PET1 (expected: true)  mutual exclusion -- the LTLSPEC above
+-- PET2 (expected: false) P0 may wait forever: no fairness, so the
+--                        scheduler can keep choosing P1 only
+LTLSPEC G (flag0 -> F P0_in_CS)
+-- PET3 (expected: false) the same starvation scenario for P1
+LTLSPEC G (flag1 -> F P1_in_CS)
+-- PET4 (expected: false) raising the flag does not mean entering
+--                        the critical section in the same step
+LTLSPEC G (flag0 -> P0_in_CS)
