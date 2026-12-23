@@ -18,7 +18,7 @@ $ ./my_checker --check models/philosophers.json properties/DP4.json
 [PROPERTY]: Loaded properties/DP4.json successfully.
 [RESULT]: VIOLATED
 [COUNTEREXAMPLE]:
-Prefix: s_TTT → s_LTT → s_LLT → s_LLL → s_LLL
+Prefix: s_TTT → s_LTT → s_LLT → s_LLL
 Cycle: s_LLL → s_LLL
 
 $ ./my_checker --check models/peterson.json properties/PET1.json
@@ -94,7 +94,7 @@ $ ./my_checker --check models/elevator.json properties/EL2.json
 [PROPERTY]: Loaded properties/EL2.json successfully.
 [RESULT]: VIOLATED
 [COUNTEREXAMPLE]:
-Prefix: F1__Stationary__Closed__req_none → F1__Stationary__Closed__req_F2 → F1__Up__Closed__req_F2 → F1_2__Up__Closed__req_F2 → F2__Up__Closed__req_F2 → F2__Stationary__Closed__req_F2 → F2__Stationary__Opening__req_F2 → F2__Stationary__Open__req_F2 → F2__Stationary__Closing__req_F2 → F2__Stationary__Closed__req_none → F2__Stationary__Closed__req_F1 → F2__Down__Closed__req_F1 → F1_2__Down__Closed__req_F1 → F1_2__Stationary__Closed__req_F1__STALLED → F1_2__Stationary__Closed__req_F1__STALLED
+Prefix: F1__Stationary__Closed__req_none → F1__Stationary__Closed__req_F2 → F1__Up__Closed__req_F2 → F1_2__Up__Closed__req_F2 → F2__Up__Closed__req_F2 → F2__Stationary__Closed__req_F2 → F2__Stationary__Opening__req_F2 → F2__Stationary__Open__req_F2 → F2__Stationary__Closing__req_F2 → F2__Stationary__Closed__req_none → F2__Stationary__Closed__req_F1 → F2__Down__Closed__req_F1 → F1_2__Down__Closed__req_F1 → F1_2__Stationary__Closed__req_F1__STALLED
 Cycle: F1_2__Stationary__Closed__req_F1__STALLED → F1_2__Stationary__Closed__req_F1__STALLED
 
 $ ./my_checker --check models/elevator.json properties/EL3.json
