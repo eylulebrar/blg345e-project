@@ -604,6 +604,20 @@ def shortest_cycle(product, target):
     return None
 
 
+def compact_lasso(prefix, cycle):
+    # Guards read L(s) of the source state, so the product reaches the accepting
+    # state one step after the violating system state. Projected to system
+    # states this can repeat the cycle's tail at the end of the prefix
+    # (e.g. s_off -> s_on -> s_on). Roll the lasso back while that happens;
+    # the infinite system run it describes stays the same.
+    prefix = list(prefix)
+    cycle = list(cycle)
+    while len(prefix) >= 2 and prefix[-2] == cycle[-2]:
+        prefix.pop()
+        cycle = [prefix[-1]] + cycle[:-1]
+    return prefix, cycle
+
+
 def run_parse(path):
     graph = load_model(path)
     reachable = reachable_states(graph)
@@ -630,10 +644,11 @@ def run_check(model_path, property_path):
 
     prefix = shortest_prefix(product, accepting)
     cycle = shortest_cycle(product, accepting)
+    prefix, cycle = compact_lasso([s for s, _ in prefix], [s for s, _ in cycle])
     print("[RESULT]: VIOLATED")
     print("[COUNTEREXAMPLE]:")
-    print("Prefix: " + ARROW.join(s for s, _ in prefix))
-    print("Cycle: " + ARROW.join(s for s, _ in cycle))
+    print("Prefix: " + ARROW.join(prefix))
+    print("Cycle: " + ARROW.join(cycle))
 
 
 def main():
