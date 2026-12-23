@@ -1,0 +1,116 @@
+$ ./my_checker --check models/philosophers.json properties/DP1.json
+[MODEL]: Loaded models/philosophers.json successfully.
+[PROPERTY]: Loaded properties/DP1.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/philosophers.json properties/DP2.json
+[MODEL]: Loaded models/philosophers.json successfully.
+[PROPERTY]: Loaded properties/DP2.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/philosophers.json properties/DP3.json
+[MODEL]: Loaded models/philosophers.json successfully.
+[PROPERTY]: Loaded properties/DP3.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/philosophers.json properties/DP4.json
+[MODEL]: Loaded models/philosophers.json successfully.
+[PROPERTY]: Loaded properties/DP4.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: s_TTT → s_LTT → s_LLT → s_LLL → s_LLL
+Cycle: s_LLL → s_LLL
+
+$ ./my_checker --check models/peterson.json properties/PET1.json
+[MODEL]: Loaded models/peterson.json successfully.
+[PROPERTY]: Loaded properties/PET1.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/peterson.json properties/PET2.json
+[MODEL]: Loaded models/peterson.json successfully.
+[PROPERTY]: Loaded properties/PET2.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: idle__idle__t0 → flag_set__idle__t0 → waiting__idle__t1 → waiting__flag_set__t1 → waiting__waiting__t0
+Cycle: waiting__waiting__t0 → waiting__waiting__t0
+
+$ ./my_checker --check models/peterson.json properties/PET3.json
+[MODEL]: Loaded models/peterson.json successfully.
+[PROPERTY]: Loaded properties/PET3.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: idle__idle__t0 → flag_set__idle__t0 → flag_set__flag_set__t0 → flag_set__waiting__t0 → waiting__waiting__t1
+Cycle: waiting__waiting__t1 → waiting__waiting__t1
+
+$ ./my_checker --check models/peterson.json properties/PET4.json
+[MODEL]: Loaded models/peterson.json successfully.
+[PROPERTY]: Loaded properties/PET4.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: idle__idle__t0 → flag_set__idle__t0 → flag_set__flag_set__t0 → flag_set__waiting__t0 → waiting__waiting__t1 → waiting__critical__t1
+Cycle: waiting__critical__t1 → waiting__critical__t1
+
+$ ./my_checker --check models/abp.json properties/ABP1.json
+[MODEL]: Loaded models/abp.json successfully.
+[PROPERTY]: Loaded properties/ABP1.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: s0_r0_ready → s0_r0_data_sent → s0_r1_ack_sent → s0_r1_ack_rcvd → s1_r1_ready → s1_r1_data_sent → s1_r1_pkt_corrupted → s1_r1_timeout
+Cycle: s1_r1_timeout → s1_r1_data_sent → s1_r1_pkt_lost → s1_r1_timeout
+
+$ ./my_checker --check models/abp.json properties/ABP2.json
+[MODEL]: Loaded models/abp.json successfully.
+[PROPERTY]: Loaded properties/ABP2.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/railway.json properties/RW1.json
+[MODEL]: Loaded models/railway.json successfully.
+[PROPERTY]: Loaded properties/RW1.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: Far__Open__Idle → Approaching__Open__Idle → InCrossing__Open__ClosingRequested → Passed__Lowering__ClosingRequested → Passed__Closed__OpeningRequested → Passed__Raising__OpeningRequested → Far__Open__OpeningRequested → Approaching__Open__Idle → Approaching__Open__ClosingRequested → Approaching__Lowering__ClosingRequested → Approaching__Closed__ClosingRequested
+Cycle: Approaching__Closed__ClosingRequested → Approaching__Closed__ClosingRequested
+
+$ ./my_checker --check models/railway.json properties/RW2.json
+[MODEL]: Loaded models/railway.json successfully.
+[PROPERTY]: Loaded properties/RW2.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: Far__Open__Idle → Approaching__Open__Idle → InCrossing__Open__ClosingRequested → InCrossing__Lowering__ClosingRequested
+Cycle: InCrossing__Lowering__ClosingRequested → InCrossing__Lowering__ClosingRequested
+
+$ ./my_checker --check models/railway.json properties/RW3.json
+[MODEL]: Loaded models/railway.json successfully.
+[PROPERTY]: Loaded properties/RW3.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/elevator.json properties/EL1.json
+[MODEL]: Loaded models/elevator.json successfully.
+[PROPERTY]: Loaded properties/EL1.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/elevator.json properties/EL2.json
+[MODEL]: Loaded models/elevator.json successfully.
+[PROPERTY]: Loaded properties/EL2.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: F1__Stationary__Closed__req_none → F1__Stationary__Closed__req_F2 → F1__Up__Closed__req_F2 → F1_2__Up__Closed__req_F2 → F2__Up__Closed__req_F2 → F2__Stationary__Closed__req_F2 → F2__Stationary__Opening__req_F2 → F2__Stationary__Open__req_F2 → F2__Stationary__Closing__req_F2 → F2__Stationary__Closed__req_none → F2__Stationary__Closed__req_F1 → F2__Down__Closed__req_F1 → F1_2__Down__Closed__req_F1 → F1_2__Stationary__Closed__req_F1__STALLED → F1_2__Stationary__Closed__req_F1__STALLED
+Cycle: F1_2__Stationary__Closed__req_F1__STALLED → F1_2__Stationary__Closed__req_F1__STALLED
+
+$ ./my_checker --check models/elevator.json properties/EL3.json
+[MODEL]: Loaded models/elevator.json successfully.
+[PROPERTY]: Loaded properties/EL3.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/elevator.json properties/custom_prop1.json
+[MODEL]: Loaded models/elevator.json successfully.
+[PROPERTY]: Loaded properties/custom_prop1.json successfully.
+[RESULT]: SATISFIED
+
+$ ./my_checker --check models/railway.json properties/custom_prop2.json
+[MODEL]: Loaded models/railway.json successfully.
+[PROPERTY]: Loaded properties/custom_prop2.json successfully.
+[RESULT]: VIOLATED
+[COUNTEREXAMPLE]:
+Prefix: Far__Open__Idle → Approaching__Open__Idle → InCrossing__Open__ClosingRequested → Passed__Lowering__ClosingRequested → Far__Lowering__OpeningRequested → Approaching__Lowering__OpeningRequested → InCrossing__Lowering__OpeningRequested
+Cycle: InCrossing__Lowering__OpeningRequested → InCrossing__Lowering__OpeningRequested
