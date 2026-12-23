@@ -1,0 +1,580 @@
+% =====================================================================
+%  BLG 345E Logic and Computability - Term Project Phase 2 Report
+%  Compile from the report/ folder:   latexmk -pdf phase2_report.tex
+%  (or from the project root:          make report)
+%  The tables and the counterexample listing are read from report/outputs/,
+%  so re-running scripts/compare_ltl.py updates them automatically.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+\PassOptionsToPackage{obeyspaces,spaces}{url}
+
+\newcommand{\teamno}{02}
+\newcommand{\members}{%
+  Eylül Ebrar Gülbeyaz & 820230304 & Peterson (PET1--4), checker review and testing, build script, report \\
+  Emirhan Ulu          & 820230317 & \code{--check} mode of \code{my_checker}, Dining Philosophers (DP1--4) \\
+  Turgut Emre Sürenkök & 820230322 & Alternating Bit Protocol (ABP1--2), NuSMV comparison script \\
+  Eren Süslü           & 820230323 & Railway Crossing (RW1--3), custom properties section \\
+  Oğuz Ünlüoğlu        & 820260713 & Elevator (EL1--3), custom property automata \\
+}
+% ---------------------------------------------------------------------
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{amsmath,amssymb}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+% --- helpers ---------------------------------------------------------
+\usepackage{url}
+\DeclareUrlCommand\codeurl{\urlstyle{tt}}
+\DeclareRobustCommand{\code}{\codeurl}
+\makeatletter
+\g@addto@macro\UrlBreaks{\do\_\do\=\do\(\do\>}
+\g@addto@macro\UrlSpecials{\do\'{\mbox{\textquotesingle}}}
+\makeatother
+\Urlmuskip=0mu plus 1mu
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[#1]}}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\setlist{itemsep=2pt,topsep=4pt}
+\captionsetup{font=small,labelfont=bf}
+
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{codeframe}{HTML}{D0D7DE}
+\definecolor{kw}{HTML}{0B5CAD}
+\definecolor{cm}{HTML}{6A737D}
+\definecolor{hlred}{HTML}{F8C9C4}
+\definecolor{hlgreen}{HTML}{CDEBC6}
+\definecolor{hlblue}{HTML}{CFE0F5}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{codeframe},
+  framesep=4pt, xleftmargin=6pt, xrightmargin=6pt,
+  breaklines=true, breakatwhitespace=false,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false, upquote=true,
+  literate={∅}{{$\emptyset$}}1 {→}{{$\rightarrow$}}1,
+  aboveskip=6pt, belowskip=6pt,
+}
+\lstdefinestyle{py}{language=Python, keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cm}\itshape}
+\lstdefinelanguage{smv}{
+  morekeywords={MODULE,main,VAR,IVAR,ASSIGN,DEFINE,INIT,TRANS,init,next,case,esac,
+    TRUE,FALSE,boolean,LTLSPEC,INVARSPEC,in,G,F,X},
+  sensitive=true, morecomment=[l]{--}}
+\lstdefinestyle{smv}{language=smv, keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cm}\itshape}
+\newcommand{\console}[2]{\par\noindent\begin{minipage}{\linewidth}\lstinputlisting[caption={#2},captionpos=b]{#1}\end{minipage}\par\smallskip}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small BLG 345E -- Project Phase 2}
+\rhead{\small Team \teamno}
+\cfoot{\small\thepage}
+\setlength{\headheight}{14pt}
+
+% \input cannot be used inside a tabular before \bottomrule; the primitive can
+\makeatletter\newcommand{\tablerows}[1]{\@@input #1 }\makeatother
+
+\begin{document}
+
+% =====================================================================
+\begin{titlepage}
+\centering
+{\large Istanbul Technical University\\
+Faculty of Computer and Informatics Engineering\\
+Department of Computer Engineering\par}
+\vspace{2.2cm}
+{\Large BLG 345E -- Logic and Computability\par}
+\vspace{0.6cm}
+{\huge\bfseries Term Project -- Phase 2\par}
+\vspace{0.3cm}
+{\Large LTL Verification Engine and Differential Validation\par}
+\vspace{1.6cm}
+{\Large Team \teamno\par}
+\vspace{0.8cm}
+{\small
+\begin{tabularx}{\textwidth}{llL}
+\toprule
+\textbf{Name} & \textbf{Student ID} & \textbf{Main responsibility in Phase 2}\\
+\midrule
+\members
+\bottomrule
+\end{tabularx}\par}
+\vfill
+{\large Instructor: Asst.\ Prof.\ Mehmet Tahir Sandıkkaya\\[2pt]
+Teaching Assistants: Res.\ Assist.\ Ali Esad Uğur, Res.\ Assist.\ Nurkan Fatih Altunel\par}
+\vspace{0.8cm}
+{\large Fall 2026\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section*{Overview}
+\addcontentsline{toc}{section}{Overview}
+
+In Phase~1 we modeled five systems as Kripke structures and checked which
+states are reachable. In this phase we extended \code{my_checker} into an
+explicit-state LTL model checker, following the Phase~2
+assignment~\cite{assignment2}. The checker reads a system model and a
+property automaton that accepts the \emph{bad} infinite executions (a negated
+B\"uchi automaton), builds their product on the fly, searches it for an
+accepting cycle with a nested depth-first search, and prints a lasso-shaped
+counterexample when it finds one.
+
+\begin{itemize}
+\item All 16 mandatory properties and our 2 custom properties give the
+  expected verdict.
+\item All 18 verdicts match NuSMV~\cite{nusmv} (Section~\ref{sec:diff}).
+\item \code{--parse} works as in Phase~1; the new \code{--check} mode
+  follows the output format and the exit codes of the assignment.
+\item The checker uses only the Python standard library. The guard parser,
+  the product construction and the graph algorithms are our own code.
+\end{itemize}
+
+\begin{lstlisting}[caption={Building and running the checker (Linux, Python 3.6 or newer).},captionpos=b]
+make                 # byte-compile the sources, make my_checker executable
+make test            # run all 18 properties against their expected verdicts
+./my_checker --parse models/peterson.json
+./my_checker --check models/peterson.json properties/PET2.json
+make compare         # differential validation against NuSMV
+\end{lstlisting}
+
+% =====================================================================
+\section{Phase 1 Continuity}
+\label{sec:continuity}
+
+\textbf{Models.} The five JSON models (\code{philosophers}, \code{peterson},
+\code{abp}, \code{railway}, \code{elevator}) are unchanged since Phase~1. All
+16 mandatory properties already gave the expected verdicts on them, so no
+fixes were needed.
+
+\textbf{SMV files.} Every \code{.smv} file now contains one \code{LTLSPEC}
+for each mandatory property of its system, and the elevator and railway files
+also contain the LTL formula of our custom property. The Phase~1 sanity
+specifications are still there. We use no \code{FAIRNESS}, \code{JUSTICE} or
+\code{COMPASSION} constraints.
+
+\textbf{Checker.} \code{--parse} prints the same output as in Phase~1 and
+uses the Phase~1 error labels (\code{[SYNTAX ERROR]}, \code{[SCHEMA ERROR]},
+\code{[SEMANTIC ERROR]}). The only difference is that the exit codes are now
+the ones of the Phase~2 table (for example 2 for invalid JSON instead of 1).
+The teaching assistant confirmed that this is the intended behavior: Phase~1
+only required a non-zero exit code, and the Phase~2 labels and exit codes
+apply to \code{--check}. Every Phase~1 test model is still rejected under
+\code{--parse} with the same label for the same reason; a few messages are
+worded slightly differently (for example ``Cannot open file'' instead of
+``Cannot read file''), because \code{--parse} and \code{--check} now share
+the loading code.
+
+% =====================================================================
+\section{Property Checker Architecture}
+\label{sec:arch}
+
+The whole checker is one Python file, \code{src/checker.py} (about 650
+lines); \code{my_checker} is a two-line shell launcher. A \code{--check} run
+has four stages, in the order of the assignment:
+
+\begin{enumerate}
+\item \textbf{Load and validate.} The model is loaded exactly as in Phase~1.
+  The property file is checked against its schema (exactly the keys
+  \code{states}, \code{initial_states}, \code{accepting_states},
+  \code{transitions}; every transition has exactly \code{from}, \code{to},
+  \code{guard}, all strings) and then semantically: at least one state, at
+  least one initial and one accepting state, no duplicates, and no reference
+  to an undeclared automaton state. Every guard is parsed at this point, so a
+  malformed guard is reported before any search starts.
+\item \textbf{Product.} The product $P = M \otimes A$ is built on the fly.
+\item \textbf{Emptiness check.} A nested DFS looks for a reachable accepting
+  cycle.
+\item \textbf{Counterexample.} If one is found, the shortest prefix and the
+  shortest cycle through it are extracted and projected onto system states.
+\end{enumerate}
+
+% ---------------------------------------------------------------------
+\subsection{Boolean guard parser}
+\label{sec:guard}
+
+\textbf{Tokenizer.} \code{tokenize_guard} scans the guard string once, from
+left to right, and produces a list of tokens: identifiers
+(\code{[A-Za-z_][A-Za-z0-9_]*}), \code{!}, \code{&&}, \code{||},
+\code{(} and \code{)}. Whitespace is skipped. Every token keeps its position,
+so error messages can say where the problem is. Any other character, for
+example a single \code{&}, is an error.
+
+\textbf{Parser.} The parser is a recursive-descent parser with one function
+per precedence level. The grammar encodes the precedence of the assignment
+(parentheses, then \code{!}, then \code{&&}, then \code{||}):
+
+\begin{lstlisting}
+or_expr    ::= and_expr  ( "||" and_expr )*
+and_expr   ::= unary     ( "&&" unary )*
+unary      ::= "!" unary | primary
+primary    ::= "(" or_expr ")" | "true" | "false" | identifier
+\end{lstlisting}
+
+Because \code{parse_or} calls \code{parse_and}, an \code{&&} binds more
+tightly than \code{||}: \code{a || b && c} becomes
+\code{or(a, and(b, c))}. The \code{while} loops build the trees from the left,
+so \code{&&} and \code{||} are left-associative. \code{unary} calls itself
+after \code{!}, so negation is right-associative (\code{!!a} is
+\code{not(not(a))}). After the top-level expression the next token must be the
+end of the guard; otherwise there is a stray token such as an extra
+\code{)}. The result is a small tree of tuples, for example
+\code{!(moving && doors_open)} becomes
+\code{("not", ("and", ("var","moving"), ("var","doors_open")))}.
+
+The word \code{true} is the constant true. \code{false} is accepted as the
+constant false only if the model has no proposition with that name.
+
+\textbf{Evaluation.} \code{eval_guard(tree, labels)} walks the tree.
+A variable is true exactly when it is in the label set $L(s)$ of the state, so
+a proposition that the model never declares is always false, as the
+assignment requires. \code{and}/\code{or} short-circuit. Guards are parsed
+once; the result of each (guard, system state) pair is cached, because the
+same guard is evaluated in the same state many times during the search.
+
+\textbf{Errors.} Empty guards, unmatched parentheses, missing operands
+(\code{a &&}), two operands in a row (\code{a b}) and invalid characters
+all raise a \code{GuardSyntaxError}, which becomes a \code{[GUARD_ERROR]} with
+exit code~6:
+
+\begin{lstlisting}
+[GUARD_ERROR]: Property transition #1 (q0 -> q1) has malformed guard "(true && is_lit": expected ')' but found end of guard at position 15
+\end{lstlisting}
+
+% ---------------------------------------------------------------------
+\subsection{Product construction}
+\label{sec:product}
+
+A product state is a pair $(s, q)$ of a system state and an automaton state.
+We never build the whole product. \code{Product.successors((s, q))} computes
+the outgoing edges of one product state when the search first asks for them,
+and caches the result:
+
+\begin{enumerate}
+\item Collect the automaton targets
+  $Q' = \{\, q' \mid (q \xrightarrow{g} q') \in A,\ g(L(s)) = \text{true} \,\}$.
+\item For every system successor $s' \in R(s)$ and every $q' \in Q'$, add
+  the edge $(s, q) \to (s', q')$.
+\end{enumerate}
+
+The initial product states are all pairs $(s_0, q_0)$ of a system initial
+state and an automaton initial state, and $(s, q)$ is accepting when $q$ is an
+accepting state of $A$. Only the states reached by the search are ever
+created.
+
+\textbf{Which label set the guard reads.} Section~4.2 of the assignment
+evaluates the guard on the labels of the \emph{target} state $s'$. With that
+rule the labels of the initial state are never read: in a model whose initial
+state is the only one labelled \code{is_lit}, the property
+$G(\neg\mathit{is\_lit})$ would be reported as SATISFIED. We asked the
+teaching assistants, who confirmed that the guard must be evaluated on the
+\emph{current} state, $L(s)$, as in the walkthrough of Section~2.4. Our
+checker follows this rule, and that example is correctly reported as
+VIOLATED. The verdicts of the 18 properties are the same under both rules.
+
+\textbf{Example.} The light switch of Section~2 with the property automaton
+of Listing~5.1 ($q_0 \xrightarrow{\texttt{true}} q_0$,
+$q_0 \xrightarrow{\texttt{is\_lit}} q_1$,
+$q_1 \xrightarrow{\texttt{true}} q_1$, $q_1$ accepting):
+
+\begin{enumerate}
+\item Start in $(\mathit{s\_off}, q_0)$. $L(\mathit{s\_off}) = \emptyset$, so
+  only the \code{true} guard holds and $Q' = \{q_0\}$. The system can only go
+  to \code{s_on}: one edge to $(\mathit{s\_on}, q_0)$.
+\item In $(\mathit{s\_on}, q_0)$, $L(\mathit{s\_on}) = \{\mathit{is\_lit}\}$,
+  so both guards hold and $Q' = \{q_0, q_1\}$. \code{s_on} can go to
+  \code{s_off} or stay, so there are four edges, to
+  $(\mathit{s\_off}, q_0)$, $(\mathit{s\_on}, q_0)$, $(\mathit{s\_off}, q_1)$
+  and $(\mathit{s\_on}, q_1)$.
+\item $(\mathit{s\_on}, q_1)$ is accepting. From it the \code{true} self-loop
+  of $q_1$ leads back to $(\mathit{s\_on}, q_1)$, so it lies on an accepting
+  cycle: the light can be on and stay on forever, and the property is
+  violated.
+\end{enumerate}
+
+Table~\ref{tab:sizes} shows how large the reachable products of our 18
+properties are. They are small, so every check finishes in a few
+milliseconds; most of the measured time is the start-up of the Python
+interpreter.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{llrrrrr}
+\toprule
+\textbf{Property} & \textbf{System} & $|S|$ & $|R|$ & \textbf{product states} & \textbf{product edges} & \textbf{accepting}\\
+\midrule
+DP1, DP2, DP3 & Philosophers & 14 & 28 & 14 & 28 & 0\\
+DP4           & Philosophers & 14 & 28 & 15 & 29 & 1\\
+PET1          & Peterson     & 20 & 40 & 20 & 40 & 0\\
+PET2, PET3    & Peterson     & 20 & 40 & 31 & 80 & 11\\
+PET4          & Peterson     & 20 & 40 & 40 & 102 & 20\\
+ABP1          & ABP          & 22 & 32 & 44 & 64 & 22\\
+ABP2          & ABP          & 22 & 32 & 22 & 32 & 0\\
+RW1           & Railway      & 29 & 80 & 50 & 134 & 29\\
+RW2           & Railway      & 29 & 80 & 45 & 116 & 16\\
+RW3           & Railway      & 29 & 80 & 29 & 80 & 0\\
+EL1, EL3      & Elevator     & 43 & 58 & 43 & 58 & 0\\
+EL2           & Elevator     & 43 & 58 & 49 & 70 & 6\\
+custom\_prop1 & Elevator     & 43 & 58 & 46 & 61 & 3\\
+custom\_prop2 & Railway      & 29 & 80 & 58 & 164 & 29\\
+\bottomrule
+\end{tabular}
+\caption{Size of the reachable part of each product. $|S|$ and $|R|$ are the
+states and transitions of the system model.}
+\label{tab:sizes}
+\end{table}
+
+% ---------------------------------------------------------------------
+\subsection{Cycle detection (nested DFS)}
+\label{sec:ndfs}
+
+The property is violated exactly when an accepting product state is
+reachable from an initial state and lies on a cycle. We search for such a
+state with the nested DFS of Courcoubetis et al.\ \cite{ndfs}:
+
+\begin{lstlisting}
+outer_visited = {};  inner_visited = {}
+
+for each initial product state r not in outer_visited:
+    outer DFS from r:                      # iterative, explicit stack
+        mark v in outer_visited, visit unvisited successors
+        when v is finished (post-order):
+            if v is accepting and inner(v):
+                return v                    # accepting cycle through v
+return None                                 # property SATISFIED
+
+inner(seed):                                # DFS looking for seed again
+    for every state u reachable from seed, not in inner_visited:
+        if seed is a successor of u: return True
+        mark u in inner_visited
+    return False
+\end{lstlisting}
+
+Our implementation differs from the pseudocode of Section~4.3 of the
+assignment in four places, each for a reason:
+
+\begin{itemize}
+\item \textbf{The inner search has its own visited set.} In the assignment's
+  pseudocode \code{dfs_inner} never marks a state, so it does not terminate
+  on a cycle that does not pass through the target. We ran the pseudocode
+  exactly as given on all 18 properties: on PET2, ABP1 and RW1 it never
+  finishes. On PET2 the inner search from the accepting state
+  \code{(waiting__idle__t1, q1)} enters the self-loop of
+  \code{(waiting__flag_set__t1, q1)}, which never leads back to the target.
+\item \textbf{The inner set is shared between inner searches, and the inner
+  search starts when an accepting state is finished (post-order).} This is
+  what keeps the whole algorithm linear: every product state is entered at
+  most once by the outer and once by the inner search. Starting the inner
+  searches in post-order is what makes sharing the inner set
+  correct~\cite{ndfs}.
+\item \textbf{Both searches are iterative.} Each stack entry holds a state and
+  an iterator over its successors. A recursive version would hit Python's
+  recursion limit on long paths.
+\item \textbf{The cycle may pass through non-accepting states.} B\"uchi
+  acceptance only requires that some accepting state is visited infinitely
+  often, so the cycle through the seed may also pass through non-accepting
+  product states. Item~4 of Section~4.3 restricts the cycle to accepting
+  states; with the two-state automata of this project every state on such a
+  cycle is accepting anyway, but our search does not depend on it.
+\end{itemize}
+
+\textbf{Complexity.} Each product state and each product edge is handled at
+most twice, once per search, and successor lists are cached, so the search
+runs in $O(|V| + |E|)$, where $V$ and $E$ are the reachable product states and
+edges. Since $|V| \le |S|\cdot|Q|$ and $|E| \le |R|\cdot|\delta|$, this is
+linear in the size of the model times the size of the automaton.
+
+% ---------------------------------------------------------------------
+\subsection{Counterexample extraction}
+\label{sec:witness}
+
+When the search returns an accepting state $v_{acc}$:
+
+\begin{enumerate}
+\item \code{shortest_prefix} runs a BFS from the initial product states and
+  stops at $v_{acc}$. BFS gives the shortest possible prefix.
+\item \code{shortest_cycle} runs a BFS from the successors of $v_{acc}$ back
+  to $v_{acc}$, giving the shortest cycle through it (a self-loop if there is
+  one).
+\item Both paths are projected onto the system component of each product
+  state and printed with an arrow ($\rightarrow$, the Unicode character U+2192) between the states. The prefix ends where
+  the cycle starts, and the cycle starts and ends at the same state. If
+  $v_{acc}$ is itself initial, the prefix is a single state.
+\end{enumerate}
+
+The printed lasso is a real execution of the system: consecutive states are
+always connected by a transition of the model. Appendix~\ref{app:out} lists
+the full output of all 18 checks.
+
+% ---------------------------------------------------------------------
+\subsection{Error handling}
+
+Every error stops the program with one message on standard error and a
+non-zero exit code; successful checks exit with~0 whether the property is
+SATISFIED or VIOLATED.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{lcL}
+\toprule
+\textbf{Prefix} (\code{--check}) & \textbf{Code} & \textbf{Examples of what triggers it}\\
+\midrule
+\code{[FILE_ERROR]}     & 1 & file missing or not readable\\
+\code{[JSON_ERROR]}     & 2 & invalid JSON, invalid UTF-8\\
+\code{[SCHEMA_ERROR]}   & 3 & missing or extra keys, wrong types, duplicate JSON keys\\
+\code{[MODEL_ERROR]}    & 4 & undeclared state or proposition, empty state set, state without transitions\\
+\code{[PROPERTY_ERROR]} & 5 & undeclared automaton state, no initial or accepting state, duplicates\\
+\code{[GUARD_ERROR]}    & 6 & unmatched parenthesis, missing operand, invalid character\\
+\code{[USAGE_ERROR]}    & 7 & unknown flag, wrong number of arguments\\
+\bottomrule
+\end{tabularx}
+\caption{Error prefixes and exit codes of \code{--check}. \code{--parse}
+uses the Phase~1 prefixes with the same exit codes.}
+\end{table}
+
+% ---------------------------------------------------------------------
+\subsection{Testing}
+
+Besides the differential validation of Section~\ref{sec:diff}, we tested the
+checker in three ways:
+
+\begin{itemize}
+\item \code{make test} runs the 18 properties and compares each verdict with
+  the expected one. Every Phase~1 test model still gets its Phase~1 error
+  label under \code{--parse}, and the five valid models give the same
+  five-line output as in Phase~1.
+\item Malformed guards and property files (empty guard, unmatched
+  parentheses, missing operands, invalid characters, undeclared or missing
+  automaton states, wrong JSON types) each produce the documented error and
+  exit code.
+\item We generated several thousand random models and automata and compared
+  the verdict with a separate, deliberately simple reference implementation
+  (reachability of an accepting state that can reach itself); every printed
+  counterexample was also checked to be a valid lasso of the model. We
+  compared the guard evaluator with Python's own Boolean operators on
+  thousands of random guards in the same way. No differences were found.
+\end{itemize}
+
+% =====================================================================
+\input{custom_properties}
+
+% =====================================================================
+\section{Differential Validation}
+\label{sec:diff}
+
+\textbf{Method.} \code{scripts/compare_ltl.py} runs every property twice:
+\code{my_checker --check} on the JSON model and property automaton, and
+NuSMV~2.7.1 on the matching \code{.smv} file with
+\code{check_ltlspec -p "<formula>"}. Before running, the script checks that
+the formula is really one of the \code{LTLSPEC}s in the submitted
+\code{.smv} file, so the table always describes the files we hand in. NuSMV
+answers ``true'' (SAT) or ``false'' (VIO) for the property itself, while our
+checker looks for a word accepted by the negated automaton, so the verdicts
+match when SATISFIED meets true and VIOLATED meets false. Both tools are run
+five times and the median wall-clock time is reported.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{llllcrr}
+\toprule
+\textbf{System} & \textbf{Property} & \textbf{Our verdict} & \textbf{NuSMV} &
+\textbf{Match} & \textbf{Time (ms)} & \textbf{NuSMV (ms)}\\
+\midrule
+\tablerows{outputs/ltl_comparison.tex}
+\bottomrule
+\end{tabular}
+\caption{Differential validation of all 18 properties (16 mandatory and 2
+custom). Times are medians of 5 runs.}
+\label{tab:diff}
+\end{table}
+
+\textbf{Analysis.} All 18 properties match NuSMV. Checker is correct: all 18
+verdicts also equal the verdicts expected by the assignment. No debugging was needed for the
+differential validation itself; the only open point during development was the
+label-set question of Section~\ref{sec:product}, which does not change any of
+these 18 verdicts.
+
+The violated properties fall into three groups:
+
+\begin{itemize}
+\item \textbf{Behaviour built into the model.} DP4 reaches the deadlock
+  \code{s_LLL}; RW1 shows the fast train entering the crossing before the gate
+  is closed, the flaw we already found in Phase~1; EL2 fails because an
+  emergency stop is modeled as a terminal state that is never left.
+\item \textbf{No fairness.} PET2, PET3, RW2 and custom property~\#2 are
+  violated because the scheduler or the environment may keep making the same
+  choice forever: in PET2 only P1 is ever scheduled while P0 waits, in RW2 the
+  train and the gate may both stay where they are, and in custom
+  property~\#2 the gate may stay in \code{Lowering}. The assignment forbids
+  fairness constraints, and NuSMV agrees on all four.
+\item \textbf{Properties that are stronger than the protocol.} PET4 requires
+  P0 to be in the critical section at every moment its flag is raised, and
+  ABP1 forbids a bit error unless an acknowledgement is received at the same
+  moment, which never happens; both fail at the first such step.
+\end{itemize}
+
+Our checker takes 67--88\,ms per property and NuSMV 18--21\,ms. Both numbers
+mostly measure start-up rather than verification: every run of
+\code{my_checker} starts a new Python interpreter and loads two JSON files,
+while the products have at most 58 states and the search itself takes a few
+milliseconds. NuSMV is a compiled program and starts faster, which explains
+why its times are lower even though both tools do very little work on these
+models.
+
+% =====================================================================
+\clearpage
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{References}
+
+\bibitem{assignment2}
+A.~E. Uğur, N.~F. Altunel and M.~T. Sandıkkaya,
+\emph{BLG~345E Logic and Computability -- Project Phase~2: LTL Verification
+Engine and Differential Validation},
+project assignment document, Istanbul Technical University, Faculty of
+Computer and Informatics Engineering, Fall 2026.
+
+\bibitem{ndfs}
+C.~Courcoubetis, M.~Vardi, P.~Wolper and M.~Yannakakis,
+``Memory-efficient algorithms for the verification of temporal properties,''
+\emph{Formal Methods in System Design}, vol.~1, pp.~275--288, 1992.
+
+\bibitem{nusmv}
+R.~Cavada, A.~Cimatti, C.~A. Jochim, G.~Keighren, E.~Olivetti, M.~Pistore,
+M.~Roveri and A.~Tchaltsev,
+\emph{NuSMV 2.6 User Manual},
+Fondazione Bruno Kessler (FBK-irst), Trento, Italy.
+Available at \url{https://nusmv.fbk.eu}.
+
+\end{thebibliography}
+
+% =====================================================================
+\appendix
+\section{Checker Output for All 18 Properties}
+\label{app:out}
+
+The listing below is \code{report/outputs/ltl_checker_out.txt}, written by
+\code{scripts/compare_ltl.py}.
+
+\lstinputlisting{outputs/ltl_checker_out.txt}
+
+\end{document}
