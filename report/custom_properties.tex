@@ -89,6 +89,11 @@ never reaches \code{Closed} is allowed. States are written as
   (InCrossing, Lowering, ClosingRequested)
 \end{itemize}
 
+We give this lasso because it is short. \code{my_checker} stops at the first
+accepting cycle found by its nested DFS, so it prints a different and longer
+one: the train leaves and comes back while the gate is still in
+\code{Lowering}. Both are valid counterexamples to the same property.
+
 \textbf{Why it is interesting.} It looks similar to RW2, and the lasso above
 violates both, but the two properties are different. RW2 is satisfied as soon
 as the train leaves, while this property needs the gate itself to close. For
